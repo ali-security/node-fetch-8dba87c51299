@@ -181,64 +181,77 @@ export default async function fetch(url, options_) {
 							return;
 						}
 
-						// HTTP-redirect fetch step 6 (counter increment)
-						// Create a new Request object.
-						const requestOptions = {
-							headers: new Headers(request.headers),
-							follow: request.follow,
-							counter: request.counter + 1,
-							agent: request.agent,
-							compress: request.compress,
-							method: request.method,
-							body: clone(request),
-							signal: request.signal,
-							size: request.size,
-							referrer: request.referrer,
-							referrerPolicy: request.referrerPolicy
-						};
+						// This listener runs outside of the Promise executor, so anything thrown
+						// while following the redirect (e.g. a Location URL with embedded
+						// credentials) would be an uncaught exception that crashes the process.
+						// Reject the fetch Promise instead.
+						try {
+							// HTTP-redirect fetch step 6 (counter increment)
+							// Create a new Request object.
+							const requestOptions = {
+								headers: new Headers(request.headers),
+								follow: request.follow,
+								counter: request.counter + 1,
+								agent: request.agent,
+								compress: request.compress,
+								method: request.method,
+								body: clone(request),
+								signal: request.signal,
+								size: request.size,
+								referrer: request.referrer,
+								referrerPolicy: request.referrerPolicy
+							};
 
-						// when forwarding sensitive headers like "Authorization",
-						// "WWW-Authenticate", and "Cookie" to untrusted targets,
-						// headers will be ignored when following a redirect to a domain
-						// that is not a subdomain match or exact match of the initial domain.
-						// For example, a redirect from "foo.com" to either "foo.com" or "sub.foo.com"
-						// will forward the sensitive headers, but a redirect to "bar.com" will not.
-						// headers will also be ignored when following a redirect to a domain using
-						// a different protocol. For example, a redirect from "https://foo.com" to "http://foo.com"
-						// will not forward the sensitive headers
-						// headers will also be ignored when following a redirect to a different port
-						// on the same domain. For example, a redirect from "http://foo.com:8080" to
-						// "http://foo.com:9090" will not forward the sensitive headers
-						if (!isDomainOrSubdomain(request.url, locationURL) || !isSameProtocol(request.url, locationURL) || !isSamePort(request.url, locationURL)) {
-							for (const name of ['authorization', 'www-authenticate', 'cookie', 'cookie2']) {
-								requestOptions.headers.delete(name);
+							// when forwarding sensitive headers like "Authorization",
+							// "WWW-Authenticate", and "Cookie" to untrusted targets,
+							// headers will be ignored when following a redirect to a domain
+							// that is not a subdomain match or exact match of the initial domain.
+							// For example, a redirect from "foo.com" to either "foo.com" or "sub.foo.com"
+							// will forward the sensitive headers, but a redirect to "bar.com" will not.
+							// headers will also be ignored when following a redirect to a domain using
+							// a different protocol. For example, a redirect from "https://foo.com" to "http://foo.com"
+							// will not forward the sensitive headers
+							// headers will also be ignored when following a redirect to a different port
+							// on the same domain. For example, a redirect from "http://foo.com:8080" to
+							// "http://foo.com:9090" will not forward the sensitive headers
+							if (!isDomainOrSubdomain(request.url, locationURL) || !isSameProtocol(request.url, locationURL) || !isSamePort(request.url, locationURL)) {
+								for (const name of ['authorization', 'www-authenticate', 'cookie', 'cookie2']) {
+									requestOptions.headers.delete(name);
+								}
 							}
-						}
 
-						// HTTP-redirect fetch step 9
-						if (response_.statusCode !== 303 && request.body && options_.body instanceof Stream.Readable) {
-							reject(new FetchError('Cannot follow redirect with body being a readable stream', 'unsupported-redirect'));
+							// HTTP-redirect fetch step 9
+							// Check the cloned request body rather than `options_`, which is
+							// undefined when fetch() is called with a Request object only (as
+							// is the case for every followed redirect after the first one).
+							if (response_.statusCode !== 303 && requestOptions.body instanceof Stream.Readable) {
+								reject(new FetchError('Cannot follow redirect with body being a readable stream', 'unsupported-redirect'));
+								finalize();
+								return;
+							}
+
+							// HTTP-redirect fetch step 11
+							if (response_.statusCode === 303 || ((response_.statusCode === 301 || response_.statusCode === 302) && request.method === 'POST')) {
+								requestOptions.method = 'GET';
+								requestOptions.body = undefined;
+								requestOptions.headers.delete('content-length');
+							}
+
+							// HTTP-redirect fetch step 14
+							const responseReferrerPolicy = parseReferrerPolicyFromHeader(headers);
+							if (responseReferrerPolicy) {
+								requestOptions.referrerPolicy = responseReferrerPolicy;
+							}
+
+							// HTTP-redirect fetch step 15
+							resolve(fetch(new Request(locationURL, requestOptions)));
+							finalize();
+							return;
+						} catch (error) {
+							reject(error);
 							finalize();
 							return;
 						}
-
-						// HTTP-redirect fetch step 11
-						if (response_.statusCode === 303 || ((response_.statusCode === 301 || response_.statusCode === 302) && request.method === 'POST')) {
-							requestOptions.method = 'GET';
-							requestOptions.body = undefined;
-							requestOptions.headers.delete('content-length');
-						}
-
-						// HTTP-redirect fetch step 14
-						const responseReferrerPolicy = parseReferrerPolicyFromHeader(headers);
-						if (responseReferrerPolicy) {
-							requestOptions.referrerPolicy = responseReferrerPolicy;
-						}
-
-						// HTTP-redirect fetch step 15
-						resolve(fetch(new Request(locationURL, requestOptions)));
-						finalize();
-						return;
 					}
 
 					default:

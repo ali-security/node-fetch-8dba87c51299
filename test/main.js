@@ -378,6 +378,46 @@ describe('node-fetch', () => {
 			.and.have.property('type', 'unsupported-redirect');
 	});
 
+	it('should follow PATCH request redirect chain code 307 with PATCH', async () => {
+		const url = `${base}redirect/307/chain`;
+		const options = {
+			method: 'PATCH',
+			body: 'a=1'
+		};
+		const res = await fetch(url, options);
+		expect(res.url).to.equal(`${base}inspect`);
+		expect(res.status).to.equal(200);
+		expect(res.redirected).to.be.true;
+		const result = await res.json();
+		expect(result.method).to.equal('PATCH');
+		expect(result.body).to.equal('a=1');
+	});
+
+	it('should follow POST request redirect code 307 when input is a Request', async () => {
+		const url = `${base}redirect/307`;
+		const request = new Request(url, {
+			method: 'POST',
+			body: 'a=1'
+		});
+		const res = await fetch(request);
+		expect(res.url).to.equal(`${base}inspect`);
+		expect(res.status).to.equal(200);
+		const result = await res.json();
+		expect(result.method).to.equal('POST');
+		expect(result.body).to.equal('a=1');
+	});
+
+	it('should not follow non-GET redirect if body of the Request input is a readable stream', () => {
+		const url = `${base}redirect/307`;
+		const request = new Request(url, {
+			method: 'PATCH',
+			body: stream.Readable.from('tada')
+		});
+		return expect(fetch(request)).to.eventually.be.rejected
+			.and.be.an.instanceOf(FetchError)
+			.and.have.property('type', 'unsupported-redirect');
+	});
+
 	it('should obey maximum redirect, reject case', () => {
 		const url = `${base}redirect/chain`;
 		const options = {
@@ -662,6 +702,28 @@ describe('node-fetch', () => {
 			expect(error).to.be.an.instanceof(FetchError);
 			expect(error.message).to.equal('uri requested responds with an invalid redirect URL: //super:invalid:url%/');
 		});
+	});
+
+	it('should reject instead of crashing on redirect to a url with embedded credentials', () => {
+		const url = `${base}redirect/301/credentials`;
+		return expect(fetch(url)).to.eventually.be.rejectedWith(TypeError, /is an url with embedded credentials/);
+	});
+
+	it('should reject instead of crashing on redirect chain to a url with embedded credentials', () => {
+		const url = `${base}redirect/chain/credentials`;
+		return expect(fetch(url)).to.eventually.be.rejectedWith(TypeError, /is an url with embedded credentials/);
+	});
+
+	it('should return redirect to a url with embedded credentials as is (manual)', async () => {
+		const url = `${base}redirect/301/credentials`;
+		const options = {
+			redirect: 'manual'
+		};
+		const res = await fetch(url, options);
+		expect(res.url).to.equal(url);
+		expect(res.status).to.equal(301);
+		expect(res.headers.get('location')).to.equal(`http://user:pass@${local.hostname}:${local.port}/inspect`);
+		await res.arrayBuffer();
 	});
 
 	it('should throw a TypeError on an invalid redirect option', () => {

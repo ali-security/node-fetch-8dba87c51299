@@ -264,6 +264,24 @@ export default class TestServer {
 			res.end();
 		}
 
+		if (p === '/redirect/301/credentials') {
+			res.statusCode = 301;
+			res.setHeader('Location', `http://user:pass@${request.headers.host}/inspect`);
+			res.end();
+		}
+
+		if (p === '/redirect/chain/credentials') {
+			res.statusCode = 301;
+			res.setHeader('Location', '/redirect/301/credentials');
+			res.end();
+		}
+
+		if (p === '/redirect/307/chain') {
+			res.statusCode = 307;
+			res.setHeader('Location', '/redirect/307');
+			res.end();
+		}
+
 		if (p === '/redirect/302') {
 			res.statusCode = 302;
 			res.setHeader('Location', '/inspect');
