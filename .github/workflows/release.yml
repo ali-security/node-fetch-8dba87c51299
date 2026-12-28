@@ -1,11 +1,6 @@
 name: Release
 on:
-  push:
-    branches:
-      - main
-      - next
-      - beta
-      - "*.x" # maintenance releases such as 2.x
+  workflow_dispatch:
 
 jobs:
   release:
