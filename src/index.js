@@ -22,7 +22,7 @@ import {FetchError} from './errors/fetch-error.js';
 import {AbortError} from './errors/abort-error.js';
 import {isRedirect} from './utils/is-redirect.js';
 import {FormData} from 'formdata-polyfill/esm.min.js';
-import {isDomainOrSubdomain, isSameProtocol} from './utils/is.js';
+import {isDomainOrSubdomain, isSameProtocol, isSamePort} from './utils/is.js';
 import {parseReferrerPolicyFromHeader} from './utils/referrer.js';
 import {
 	Blob,
@@ -206,7 +206,10 @@ export default async function fetch(url, options_) {
 						// headers will also be ignored when following a redirect to a domain using
 						// a different protocol. For example, a redirect from "https://foo.com" to "http://foo.com"
 						// will not forward the sensitive headers
-						if (!isDomainOrSubdomain(request.url, locationURL) || !isSameProtocol(request.url, locationURL)) {
+						// headers will also be ignored when following a redirect to a different port
+						// on the same domain. For example, a redirect from "http://foo.com:8080" to
+						// "http://foo.com:9090" will not forward the sensitive headers
+						if (!isDomainOrSubdomain(request.url, locationURL) || !isSameProtocol(request.url, locationURL) || !isSamePort(request.url, locationURL)) {
 							for (const name of ['authorization', 'www-authenticate', 'cookie', 'cookie2']) {
 								requestOptions.headers.delete(name);
 							}

@@ -85,3 +85,19 @@ export const isSameProtocol = (destination, original) => {
 
 	return orig === dest;
 };
+
+/**
+ * isSamePort reports whether the two provided URLs use the same port.
+ *
+ * Both domains must already be in canonical form.
+ * A URL using the default port of its scheme reports an empty port,
+ * so "http://a.com" and "http://a.com:80" are considered the same port.
+ * @param {string|URL} original
+ * @param {string|URL} destination
+ */
+export const isSamePort = (destination, original) => {
+	const orig = new URL(original).port;
+	const dest = new URL(destination).port;
+
+	return orig === dest;
+};

@@ -33,7 +33,7 @@ import ResponseOrig from '../src/response.js';
 import Body, {getTotalBytes, extractContentType} from '../src/body.js';
 import TestServer from './utils/server.js';
 import chaiTimeout from './utils/chai-timeout.js';
-import {isDomainOrSubdomain, isSameProtocol} from '../src/utils/is.js';
+import {isDomainOrSubdomain, isSameProtocol, isSamePort} from '../src/utils/is.js';
 
 const AbortControllerPolyfill = abortControllerPolyfill.AbortController;
 const encoder = new TextEncoder();
@@ -529,6 +529,39 @@ describe('node-fetch', () => {
 		expect(headers.get('authorization')).to.equal('is=authorization');
 	});
 
+	it('should not forward secure headers to same host on a different port', async () => {
+		const other = new TestServer(local.hostname);
+		await other.start();
+
+		try {
+			expect(other.port).to.not.equal(local.port);
+			const otherBase = `http://${other.hostname}:${other.port}/`;
+			const res = await fetch(`${base}redirect-to/302/${otherBase}inspect`, {
+				headers: new Headers({
+					cookie: 'gets=removed',
+					cookie2: 'gets=removed',
+					authorization: 'gets=removed',
+					'www-authenticate': 'gets=removed',
+					'other-safe-headers': 'stays',
+					'x-foo': 'bar'
+				})
+			});
+
+			const headers = new Headers((await res.json()).headers);
+			expect(res.url).to.equal(`${otherBase}inspect`);
+			// Safe headers are not removed
+			expect(headers.get('other-safe-headers')).to.equal('stays');
+			expect(headers.get('x-foo')).to.equal('bar');
+			// Unsafe headers should not have been sent to another port of the same host
+			expect(headers.get('cookie')).to.equal(null);
+			expect(headers.get('cookie2')).to.equal(null);
+			expect(headers.get('www-authenticate')).to.equal(null);
+			expect(headers.get('authorization')).to.equal(null);
+		} finally {
+			await other.stop();
+		}
+	});
+
 	it('isDomainOrSubdomain', () => {
 		// Forwarding headers to same (sub)domain are OK
 		expect(isDomainOrSubdomain('http://a.com', 'http://a.com')).to.be.true;
@@ -573,6 +606,20 @@ describe('node-fetch', () => {
 		// Forwarding headers to diff protocol is not OK
 		expect(isSameProtocol('http://b.com', 'https://b.com')).to.be.false;
 		expect(isSameProtocol('http://www.a.com', 'https://a.com')).to.be.false;
+	});
+
+	it('isSamePort', () => {
+		// Forwarding headers to same port is OK
+		expect(isSamePort('http://a.com', 'http://a.com')).to.be.true;
+		expect(isSamePort('http://a.com:8080', 'http://www.a.com:8080')).to.be.true;
+		// The default port of the scheme is the same as no explicit port
+		expect(isSamePort('http://a.com', 'http://a.com:80')).to.be.true;
+		expect(isSamePort('https://a.com:443', 'https://a.com')).to.be.true;
+
+		// Forwarding headers to diff port is not OK
+		expect(isSamePort('http://a.com:8080', 'http://a.com:9090')).to.be.false;
+		expect(isSamePort('http://a.com', 'http://a.com:8080')).to.be.false;
+		expect(isSamePort('http://127.0.0.1:3000', 'http://127.0.0.1:3001')).to.be.false;
 	});
 
 	it('should treat broken redirect as ordinary response (follow)', async () => {
